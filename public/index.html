@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Private Uploader</title>
+  <style>
+    body { font-family: sans-serif; max-width: 720px; margin: 40px auto; padding: 0 16px; line-height: 1.6; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 20px; margin-bottom: 20px; }
+    button { cursor: pointer; padding: 8px 14px; border-radius: 4px; border: 1px solid #333; background: #333; color: #fff; }
+    input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { border-bottom: 1px solid #eee; padding: 10px; text-align: left; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <h2>ファイル配布所</h2>
+
+  <!-- 1. 未申請画面 -->
+  <div id="view-apply" class="card hidden">
+    <h3>閲覧リクエスト送信</h3>
+    <p>ファイルをダウンロードするには管理者の承認が必要です。</p>
+    <input id="applicant-name" type="text" placeholder="お名前 / SNS IDなど" />
+    <button onclick="sendRequest()">申請する</button>
+  </div>
+
+  <!-- 2. 承認待ち画面 -->
+  <div id="view-pending" class="card hidden">
+    <h3>承認待ちです</h3>
+    <p>管理者がリクエストを確認するまでお待ちください。（このブラウザに申請IDは保存されています）</p>
+    <button onclick="checkStatus()">状態を更新</button>
+  </div>
+
+  <!-- 3. 承認済み（ファイル一覧）画面 -->
+  <div id="view-files" class="card hidden">
+    <h3>配布ファイル一覧</h3>
+    <table>
+      <thead><tr><th>ファイル名</th><th>サイズ</th><th>操作</th></tr></thead>
+      <tbody id="file-list"></tbody>
+    </table>
+  </div>
+
+  <!-- 4. 管理者パネル（URL末尾に ?admin を付けると表示） -->
+  <div id="view-admin" class="card hidden" style="background:#f9f9f9;">
+    <h3>管理者メニュー</h3>
+    <input id="admin-pass" type="password" placeholder="管理者パスワード" />
+    <button onclick="loadAdmin()">ログイン / 更新</button>
+    <hr />
+    <h4>ファイル追加（Supabaseへ直接高速アップロード）</h4>
+    <input id="upload-file" type="file" />
+    <button onclick="uploadFile()">アップロード</button>
+    <hr />
+    <h4>アクセス申請一覧</h4>
+    <div id="admin-requests"></div>
+  </div>
+
+  <script>
+    const TOKEN_KEY = 'uploader_access_token';
+    if (location.search.includes('admin')) document.getElementById('view-admin').classList.remove('hidden');
+
+    async function checkStatus() {
+      const token = localStorage.getItem(TOKEN_KEY);
+      if (!token) {
+        document.getElementById('view-apply').classList.remove('hidden');
+        return;
+      }
+      const res = await fetch('/api/status', { headers: { 'x-access-token': token } });
+      if (!res.ok) {
+        localStorage.removeItem(TOKEN_KEY);
+        document.getElementById('view-apply').classList.remove('hidden');
+        return;
+      }
+      const data = await res.json();
+      document.getElementById('view-apply').classList.add('hidden');
+      if (data.status === 'pending') {
+        document.getElementById('view-pending').classList.remove('hidden');
+      } else if (data.status === 'approved') {
+        document.getElementById('view-pending').classList.add('hidden');
+        document.getElementById('view-files').classList.remove('hidden');
+        renderFiles(data.files);
+      }
+    }
+
+    async function sendRequest() {
+      const name = document.getElementById('applicant-name').value.trim();
+      if (!name) return alert('名前を入力してください');
+      const res = await fetch('/api/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name })
+      });
+      const data = await res.json();
+      if (data.token) {
+        localStorage.setItem(TOKEN_KEY, data.token);
+        checkStatus();
+      }
+    }
+
+    function renderFiles(files) {
+      const tbody = document.getElementById('file-list');
+      tbody.innerHTML = files.map(f => `
+        <tr>
+          <td>${f.display_name}</td>
+          <td>${(f.file_size / 1024 / 1024).toFixed(2)} MB</td>
+          <td><button onclick="downloadFile('${f.id}')">DL</button></td>
+        </tr>
+      `).join('');
+    }
+
+    async function downloadFile(id) {
+      const token = localStorage.getItem(TOKEN_KEY);
+      const res = await fetch(`/api/download/${id}`, { headers: { 'x-access-token': token } });
+      const data = await res.json();
+      if (data.downloadUrl) location.href = data.downloadUrl;
+    }
+
+    // 管理者処理
+    async function loadAdmin() {
+      const pass = document.getElementById('admin-pass').value;
+      const res = await fetch('/api/admin/requests', { headers: { 'x-admin-password': pass } });
+      if (!res.ok) return alert('パスワードが違います');
+      const { requests } = await res.json();
+      document.getElementById('admin-requests').innerHTML = requests.map(r => `
+        <div style="margin:6px 0;">
+          <strong>${r.applicant_name}</strong> (${r.status})
+          ${r.status === 'pending' ? `<button onclick="approve('${r.id}')">承認する</button>` : ''}
+        </div>
+      `).join('');
+    }
+
+    async function approve(id) {
+      const pass = document.getElementById('admin-pass').value;
+      await fetch(`/api/admin/approve/${id}`, { method: 'POST', headers: { 'x-admin-password': pass } });
+      loadAdmin();
+    }
+
+    async function uploadFile() {
+      const pass = document.getElementById('admin-pass').value;
+      const file = document.getElementById('upload-file').files[0];
+      if (!file) return alert('ファイルを選択してください');
+
+      // 1. 署名付きアップロードURL取得
+      const res = await fetch('/api/admin/upload-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-password': pass },
+        body: JSON.stringify({ fileName: file.name })
+      });
+      if (!res.ok) return alert('認証エラー');
+      const { signedUrl, storagePath } = await res.json();
+
+      // 2. Supabase Storageへ直接PUT送信（Renderを経由しないため高速）
+      await fetch(signedUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': file.type || 'application/octet-stream' },
+        body: file
+      });
+
+      // 3. DBにメタデータ保存
+      await fetch('/api/admin/files', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-password': pass },
+        body: JSON.stringify({ displayName: file.name, storagePath, fileSize: file.size })
+      });
+      alert('アップロード完了！');
+    }
+
+    checkStatus();
+  </script>
+</body>
+</html>
