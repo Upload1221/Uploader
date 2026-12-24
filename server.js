@@ -1,4 +1,5 @@
-import Fastify from 'fastify';
+// logger: false を true に変更（これでRenderのLogsに通信やエラーが出るようになります）
+const fastify = Fastify({ logger: true });
 import fastifyStatic from '@fastify/static';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
