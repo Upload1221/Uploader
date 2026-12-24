@@ -1,5 +1,4 @@
-// logger: false を true に変更（これでRenderのLogsに通信やエラーが出るようになります）
-const fastify = Fastify({ logger: true });
+import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
@@ -7,7 +6,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const fastify = Fastify({ logger: false });
+const fastify = Fastify({ logger: true }); // ← この行だけ残し、logger: false の行は削除する
+
 
 // 環境変数から設定を読み込み
 const supabase = createClient(
