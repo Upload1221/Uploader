@@ -44,9 +44,11 @@
   <div id="comment-box" class="card hidden">
     <h3 id="comment-title"></h3>
     <div id="comment-list"></div>
+    <div id="comment-form" class="hidden">
     <div class="form-row"><input id="comment-name" type="text" maxlength="30" placeholder="名前（任意）" /></div>
     <div class="form-row"><input id="comment-text" type="text" maxlength="500" style="width:100%;" placeholder="コメント" /></div>
     <button onclick="postComment()">投稿</button>
+    </div>
   </div>
 
   <!-- 管理者パネル（URL末尾に ?admin を付けると表示） -->
@@ -143,6 +145,7 @@
       const { comments } = await res.json();
       document.getElementById('comment-box').classList.remove('hidden');
       document.getElementById('comment-title').textContent = `「${fileName}」のコメント`;
+      document.getElementById('comment-form').classList.toggle('hidden', !isAdminMode);
       const list = document.getElementById('comment-list');
       list.textContent = comments.length ? '' : 'まだコメントはありません';
       for (const c of comments) {
@@ -168,7 +171,7 @@
     async function postComment() {
       const text = document.getElementById('comment-text');
       const ok = await send(`/api/comments/${encodeURIComponent(commentFile)}`, 'POST',
-        { name: document.getElementById('comment-name').value, text: text.value });
+        { name: document.getElementById('comment-name').value, text: text.value }, true);
       if (!ok) return;
       text.value = '';
       await openComments(commentFile);
@@ -229,6 +232,7 @@
       if (!pass) return alert('パスワードを入力してください');
       isAdminMode = true;
       filterFiles();
+      if (commentFile) openComments(commentFile);
     }
 
     async function uploadFiles() {
