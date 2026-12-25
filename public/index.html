@@ -17,6 +17,8 @@
     table { width: 100%; border-collapse: collapse; margin-top: 8px; }
     th, td { border-bottom: 1px solid #eee; padding: 10px; text-align: left; }
     .hidden { display: none; }
+    .icon { width: 18px; height: 18px; vertical-align: middle; }
+    td button { margin: 2px 0; }
     .meta { color: #666; font-size: 0.85em; }
   </style>
 </head>
@@ -109,7 +111,8 @@
       for (const f of files) {
         const tr = tbody.insertRow();
         const name = tr.insertCell();
-        name.textContent = (f.hasPassword ? '🔒 ' : '') + f.name;
+        name.textContent = f.name;
+        if (f.hasPassword) name.prepend(makeIcon('lock', 'パスワードあり', '000000'), ' ');
         name.style.wordBreak = 'break-all';
         for (const value of [formatBytes(f.size), f.downloads + '回']) {
           const td = tr.insertCell();
@@ -118,12 +121,12 @@
         }
         const ops = tr.insertCell();
         ops.append(
-          makeButton('DL', () => downloadFile(f.name, f.hasPassword)), ' ',
-          makeButton(`💬${f.comments}`, () => openComments(f.name))
+          iconButton('download', 'ダウンロード', () => downloadFile(f.name, f.hasPassword)), ' ',
+          iconButton('comments', 'コメント', () => openComments(f.name), '', f.comments)
         );
         if (isAdminMode) {
-          ops.append(' ', makeButton('名前変更', () => renameFile(f.name)),
-            makeButton('削除', () => deleteFile(f.name), 'danger'));
+          ops.append(' ', iconButton('edit', '名前変更', () => renameFile(f.name)),
+            iconButton('trash', '削除', () => deleteFile(f.name), 'danger'));
         }
       }
     }
@@ -133,6 +136,24 @@
       b.textContent = label;
       b.className = className;
       b.onclick = onClick;
+      return b;
+    }
+
+    // Icons8のアイコン（読み込めないときは文字を表示）
+    function makeIcon(icon, label, color = 'ffffff') {
+      const img = document.createElement('img');
+      img.src = `https://img.icons8.com/ios-filled/50/${color}/${icon}.png`;
+      img.alt = label;
+      img.className = 'icon';
+      img.onerror = () => img.replaceWith(label);
+      return img;
+    }
+
+    function iconButton(icon, label, onClick, className = '', text = '') {
+      const b = makeButton('', onClick, className);
+      b.title = label;
+      b.append(makeIcon(icon, label));
+      if (text !== '') b.append(` ${text}`);
       return b;
     }
 
@@ -298,6 +319,7 @@
 
     loadFiles();
   </script>
+  <p class="meta">アイコン: <a href="https://icons8.jp" target="_blank" rel="noopener">Icons8</a></p>
 </body>
 </html>
 
