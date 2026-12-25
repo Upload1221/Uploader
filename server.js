@@ -12,7 +12,7 @@ const { GITHUB_TOKEN, GITHUB_OWNER, GITHUB_REPO, ADMIN_PASSWORD } = process.env;
 const TARGET_DIR = 'files';
 const LOCAL_FILES_DIR = path.join(__dirname, TARGET_DIR);
 
-// GitHub APIのベースURLを安全に組み立て
+// GitHub APIの正しいベースURL（https://github.com）
 const API_HOST = 'https://github.com';
 const REPO_API_BASE = `${API_HOST}/repos/${GITHUB_OWNER}/${GITHUB_REPO}`;
 
