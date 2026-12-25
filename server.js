@@ -223,3 +223,42 @@ fastify.post('/api/admin/upload', async (req, reply) => {
     return reply.code(500).send({ error: err.message });
   }
 });
+// 4. 管理者：ファイル削除（pass.json からも自動削除）
+fastify.delete('/api/admin/files/:fileName', async (req, reply) => {
+  if (!verifyAdmin(req, reply)) return;
+
+  try {
+    const fileName = path.basename(req.params.fileName);
+    const apiPath = `/contents/${TARGET_DIR}/${encodeURIComponent(fileName)}`;
+    const existing = await githubApi(apiPath);
+
+    await githubApi(apiPath, {
+      method: 'DELETE',
+      body: JSON.stringify({
+        message: `Delete ${fileName}`,
+        sha: existing.sha
+      })
+    });
+
+    // pass.json に記録があれば一緒に消す
+    const { map: passMap, sha: passSha } = await getPassMap();
+    if (passMap[fileName]) {
+      delete passMap[fileName];
+      await savePassMap(passMap, passSha);
+    }
+
+    try { await fs.unlink(path.join(LOCAL_FILES_DIR, fileName)); } catch {}
+    return { ok: true };
+  } catch (err) {
+    req.log.error(err);
+    return reply.code(500).send({ error: err.message });
+  }
+});
+
+const port = process.env.PORT || 3000;
+fastify.listen({ port, host: '0.0.0.0' }, (err) => {
+  if (err) {
+    fastify.log.error(err);
+    process.exit(1);
+  }
+});
