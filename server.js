@@ -13,7 +13,7 @@ const TARGET_DIR = 'files';
 const LOCAL_FILES_DIR = path.join(__dirname, TARGET_DIR);
 
 // GitHub APIの正しいベースURL（https://github.com）
-const API_HOST = 'https://github.com';
+const API_HOST = 'https://api.github.com';
 const REPO_API_BASE = `${API_HOST}/repos/${GITHUB_OWNER}/${GITHUB_REPO}`;
 
 // 最大100MBまで受信許可
