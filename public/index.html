@@ -7,53 +7,73 @@
   <style>
     body { font-family: sans-serif; max-width: 760px; margin: 40px auto; padding: 0 16px; line-height: 1.6; color: #222; }
     .card { border: 1px solid #ddd; border-radius: 8px; padding: 20px; margin-bottom: 20px; }
-    .btn { display: inline-block; text-decoration: none; padding: 6px 14px; border-radius: 4px; background: #333; color: #fff; font-size: 0.9em; }
-    .btn:hover { background: #555; }
+    button, .btn { display: inline-block; text-decoration: none; cursor: pointer; padding: 6px 14px; border-radius: 4px; border: 1px solid #333; background: #333; color: #fff; font-size: 0.9em; }
+    button.danger { background: #c62828; border-color: #c62828; margin-left: 6px; }
+    input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
     table { width: 100%; border-collapse: collapse; margin-top: 8px; }
     th, td { border-bottom: 1px solid #eee; padding: 10px; text-align: left; }
+    .hidden { display: none; }
     .meta { color: #666; font-size: 0.9em; }
   </style>
 </head>
 <body>
   <h2>ファイル配布所</h2>
 
+  <!-- 配布ファイル一覧 -->
   <div class="card">
     <table>
       <thead>
         <tr>
           <th>ファイル名</th>
           <th>サイズ</th>
-          <th>更新日時</th>
           <th>操作</th>
         </tr>
       </thead>
       <tbody id="file-list">
-        <tr><td colspan="4" class="meta">読み込み中...</td></tr>
+        <tr><td colspan="3" class="meta">読み込み中...</td></tr>
       </tbody>
     </table>
   </div>
 
+  <!-- 管理者パネル（URL末尾に ?admin を付けると表示） -->
+  <div id="view-admin" class="card hidden" style="background:#f9f9f9;">
+    <h3>管理者メニュー（GitHub自動連携）</h3>
+    <input id="admin-pass" type="password" placeholder="管理者パスワード" />
+    <button onclick="enableAdmin()">認証 / 一覧更新</button>
+    <hr />
+    <h4>ファイル追加（自動でGitHubリポジトリに保存）</h4>
+    <input id="upload-file" type="file" />
+    <button id="upload-btn" onclick="uploadFile()">アップロード</button>
+  </div>
+
   <script>
+    let isAdminMode = false;
+    if (location.search.includes('admin')) {
+      document.getElementById('view-admin').classList.remove('hidden');
+    }
+
     async function loadFiles() {
       const res = await fetch('/api/files');
       const data = await res.json();
       const tbody = document.getElementById('file-list');
 
       if (!data.files || data.files.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" class="meta">現在公開されているファイルはありません</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="3" class="meta">現在公開されているファイルはありません</td></tr>';
         return;
       }
 
       tbody.innerHTML = data.files.map(f => {
         const sizeStr = formatBytes(f.size);
-        const dateStr = new Date(f.updatedAt).toLocaleString('ja-JP');
         const dlUrl = `/download/${encodeURIComponent(f.name)}`;
+        const delBtn = isAdminMode ? `<button class="danger" onclick="deleteFile('${escapeHtml(f.name)}')">削除</button>` : '';
         return `
           <tr>
             <td><strong>${escapeHtml(f.name)}</strong></td>
             <td class="meta">${sizeStr}</td>
-            <td class="meta">${dateStr}</td>
-            <td><a class="btn" href="${dlUrl}">DL</a></td>
+            <td>
+              <a class="btn" href="${dlUrl}">DL</a>
+              ${delBtn}
+            </td>
           </tr>
         `;
       }).join('');
@@ -67,6 +87,61 @@
 
     function escapeHtml(str) {
       return str.replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function enableAdmin() {
+      const pass = document.getElementById('admin-pass').value;
+      if (!pass) return alert('パスワードを入力してください');
+      isAdminMode = true;
+      loadFiles();
+    }
+
+    async function uploadFile() {
+      const pass = document.getElementById('admin-pass').value;
+      const file = document.getElementById('upload-file').files[0];
+      if (!pass) return alert('先に管理者パスワードを入力してください');
+      if (!file) return alert('ファイルを選択してください');
+
+      const btn = document.getElementById('upload-btn');
+      btn.disabled = true;
+      btn.textContent = 'GitHubへ送信中...';
+
+      try {
+        const formData = new FormData();
+        formData.append('file', file);
+
+        const res = await fetch('/api/admin/upload', {
+          method: 'POST',
+          headers: { 'x-admin-password': pass },
+          body: formData
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'アップロードに失敗しました');
+
+        alert('GitHubへの保存が完了しました！');
+        document.getElementById('upload-file').value = '';
+        isAdminMode = true;
+        loadFiles();
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'アップロード';
+      }
+    }
+
+    async function deleteFile(fileName) {
+      if (!confirm(`「${fileName}」をGitHubリポジトリから削除しますか？`)) return;
+      const pass = document.getElementById('admin-pass').value;
+      const res = await fetch(`/api/admin/files/${encodeURIComponent(fileName)}`, {
+        method: 'DELETE',
+        headers: { 'x-admin-password': pass }
+      });
+      if (res.ok) {
+        loadFiles();
+      } else {
+        alert('削除に失敗しました');
+      }
     }
 
     loadFiles();
