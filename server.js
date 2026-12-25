@@ -393,29 +393,25 @@ fastify.post('/api/admin/rename', async (req, reply) => {
   }
 });
 
-// 6. コメント（誰でも投稿可・削除は管理者のみ）
+// 6. コメント（閲覧は誰でも・投稿と削除は管理者のみ）
 fastify.get('/api/comments/:fileName', async req => {
   const all = await loadJson(COMMENT_FILE);
   const name = req.params.fileName;
   return { comments: Object.hasOwn(all, name) ? all[name] : [] };
 });
 
-const lastPost = new Map();
 fastify.post('/api/comments/:fileName', async (req, reply) => {
+  if (!verifyAdmin(req, reply)) return;
   const fileName = path.basename(req.params.fileName);
-  const name = String(req.body?.name || '').trim().slice(0, 30) || '名無し';
+  const name = String(req.body?.name || '').trim().slice(0, 30) || '管理者';
   const text = String(req.body?.text || '').trim().slice(0, 500);
   if (!text) return reply.code(400).send({ error: 'コメントを入力してください' });
-  if (Date.now() - (lastPost.get(req.ip) || 0) < 15000) {
-    return reply.code(429).send({ error: '少し待ってから投稿してください' });
-  }
   const items = await githubApi(`/contents/${TARGET_DIR}`);
   if (isReserved(fileName) || !items.some(i => i.name === fileName)) {
     return reply.code(404).send({ error: 'ファイルがありません' });
   }
   const all = await loadJson(COMMENT_FILE);
   (all[fileName] ||= []).push({ id: Date.now().toString(36), name, text, date: new Date().toISOString() });
-  lastPost.set(req.ip, Date.now());
   dirty.add(COMMENT_FILE);
   await flush();
   return { ok: true };
