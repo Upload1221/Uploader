@@ -31,13 +31,22 @@
         <tr>
           <th>ファイル名</th>
           <th>サイズ</th>
+          <th>DL数</th>
           <th>操作</th>
         </tr>
       </thead>
       <tbody id="file-list">
-        <tr><td colspan="3" class="meta">読み込み中...</td></tr>
+        <tr><td colspan="4" class="meta">読み込み中...</td></tr>
       </tbody>
     </table>
+  </div>
+
+  <div id="comment-box" class="card hidden">
+    <h3 id="comment-title"></h3>
+    <div id="comment-list"></div>
+    <div class="form-row"><input id="comment-name" type="text" maxlength="30" placeholder="名前（任意）" /></div>
+    <div class="form-row"><input id="comment-text" type="text" maxlength="500" style="width:100%;" placeholder="コメント" /></div>
+    <button onclick="postComment()">投稿</button>
   </div>
 
   <!-- 管理者パネル（URL末尾に ?admin を付けると表示） -->
@@ -89,25 +98,96 @@
     function renderFiles(files) {
       const tbody = document.getElementById('file-list');
       if (files.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="3" class="meta">該当するファイルはありません</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="4" class="meta">該当するファイルはありません</td></tr>';
         return;
       }
 
-      tbody.innerHTML = files.map(f => {
-        const sizeStr = formatBytes(f.size);
-        const lockIcon = f.hasPassword ? '🔒 ' : '';
-        const delBtn = isAdminMode ? `<button class="danger" onclick="deleteFile('${escapeHtml(f.name)}')">削除</button>` : '';
-        return `
-          <tr>
-            <td>${lockIcon}<strong>${escapeHtml(f.name)}</strong></td>
-            <td class="meta">${sizeStr}</td>
-            <td>
-              <button onclick="downloadFile('${escapeHtml(f.name)}', ${f.hasPassword})">DL</button>
-              ${delBtn}
-            </td>
-          </tr>
-        `;
-      }).join('');
+      // ファイル名はHTMLに埋め込まず、ボタンに直接ひも付ける
+      tbody.innerHTML = '';
+      for (const f of files) {
+        const tr = tbody.insertRow();
+        const name = tr.insertCell();
+        name.textContent = (f.hasPassword ? '🔒 ' : '') + f.name;
+        name.style.wordBreak = 'break-all';
+        for (const value of [formatBytes(f.size), f.downloads + '回']) {
+          const td = tr.insertCell();
+          td.className = 'meta';
+          td.textContent = value;
+        }
+        const ops = tr.insertCell();
+        ops.append(
+          makeButton('DL', () => downloadFile(f.name, f.hasPassword)), ' ',
+          makeButton(`💬${f.comments}`, () => openComments(f.name))
+        );
+        if (isAdminMode) {
+          ops.append(' ', makeButton('名前変更', () => renameFile(f.name)),
+            makeButton('削除', () => deleteFile(f.name), 'danger'));
+        }
+      }
+    }
+
+    function makeButton(label, onClick, className = '') {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.className = className;
+      b.onclick = onClick;
+      return b;
+    }
+
+    let commentFile = '';
+
+    async function openComments(fileName) {
+      commentFile = fileName;
+      const res = await fetch(`/api/comments/${encodeURIComponent(fileName)}`);
+      if (!res.ok) return alert('コメントを読み込めませんでした');
+      const { comments } = await res.json();
+      document.getElementById('comment-box').classList.remove('hidden');
+      document.getElementById('comment-title').textContent = `「${fileName}」のコメント`;
+      const list = document.getElementById('comment-list');
+      list.textContent = comments.length ? '' : 'まだコメントはありません';
+      for (const c of comments) {
+        const p = document.createElement('p');
+        p.textContent = `${c.name}（${new Date(c.date).toLocaleString('ja-JP')}）: ${c.text} `;
+        if (isAdminMode) p.append(makeButton('削除', () => deleteComment(c.id), 'danger'));
+        list.append(p);
+      }
+      document.getElementById('comment-box').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    async function send(url, method, body, admin) {
+      const headers = {};
+      if (body) headers['Content-Type'] = 'application/json';
+      if (admin) headers['x-admin-password'] = document.getElementById('admin-pass').value;
+      const res = await fetch(url, { method, headers, body: body && JSON.stringify(body) });
+      if (res.ok) return true;
+      const data = await res.json().catch(() => ({}));
+      alert(data.error || '失敗しました');
+      return false;
+    }
+
+    async function postComment() {
+      const text = document.getElementById('comment-text');
+      const ok = await send(`/api/comments/${encodeURIComponent(commentFile)}`, 'POST',
+        { name: document.getElementById('comment-name').value, text: text.value });
+      if (!ok) return;
+      text.value = '';
+      await openComments(commentFile);
+      loadFiles();
+    }
+
+    async function deleteComment(id) {
+      if (!confirm('このコメントを削除しますか？')) return;
+      if (!await send(`/api/admin/comments/${encodeURIComponent(commentFile)}/${id}`, 'DELETE', null, true)) return;
+      await openComments(commentFile);
+      loadFiles();
+    }
+
+    async function renameFile(fileName) {
+      const to = prompt('新しいファイル名（拡張子も含めて）', fileName);
+      if (!to || to === fileName) return;
+      if (!await send('/api/admin/rename', 'POST', { from: fileName, to }, true)) return;
+      document.getElementById('comment-box').classList.add('hidden');
+      loadFiles();
     }
 
     async function downloadFile(fileName, hasPassword) {
@@ -130,7 +210,8 @@
       link.href = URL.createObjectURL(blob);
       link.download = fileName;
       link.click();
-      URL.revokeObjectURL(link.href);
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      loadFiles();
     }
 
     function formatBytes(bytes) {
