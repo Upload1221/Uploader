@@ -48,10 +48,14 @@
       <button onclick="enableAdmin()">認証 / 一覧更新</button>
     </div>
     <hr />
-    <h4>ファイル追加（tja・音源まとめZIP化対応）</h4>
+    <h4>ファイル追加（tja・音源まとめZIP化 ＆ DLパス対応）</h4>
     <div class="form-row">
       <label>フォルダ名（任意）</label>
       <input id="folder-name" type="text" style="width:100%;" placeholder="例: 曲名（入力するとこの名前のフォルダに入れて自動ZIP化・空欄ならそのまま保存）" />
+    </div>
+    <div class="form-row">
+      <label>ダウンロードパスワード（任意）</label>
+      <input id="dl-password" type="text" style="width:100%;" placeholder="空欄なら誰でもDL可・入力すると files/pass.json に保存" />
     </div>
     <div class="form-row">
       <label>ファイル選択（複数選択可：tja と ogg/mp3 等を同時に選べます）</label>
@@ -59,7 +63,7 @@
     </div>
     <button id="upload-btn" onclick="uploadFiles()">アップロード</button>
   </div>
-    <script>
+  <script>
     let allFiles = [];
     let isAdminMode = false;
 
@@ -91,19 +95,42 @@
 
       tbody.innerHTML = files.map(f => {
         const sizeStr = formatBytes(f.size);
-        const dlUrl = `/download/${encodeURIComponent(f.name)}`;
+        const lockIcon = f.hasPassword ? '🔒 ' : '';
         const delBtn = isAdminMode ? `<button class="danger" onclick="deleteFile('${escapeHtml(f.name)}')">削除</button>` : '';
         return `
           <tr>
-            <td><strong>${escapeHtml(f.name)}</strong></td>
+            <td>${lockIcon}<strong>${escapeHtml(f.name)}</strong></td>
             <td class="meta">${sizeStr}</td>
             <td>
-              <a class="btn" href="${dlUrl}">DL</a>
+              <button onclick="downloadFile('${escapeHtml(f.name)}', ${f.hasPassword})">DL</button>
               ${delBtn}
             </td>
           </tr>
         `;
       }).join('');
+    }
+
+    async function downloadFile(fileName, hasPassword) {
+      let pass = '';
+      if (hasPassword) {
+        const input = prompt(`「${fileName}」のダウンロードパスワードを入力してください：`);
+        if (input === null) return; // キャンセル時は中断
+        pass = input;
+      }
+
+      const url = `/download/${encodeURIComponent(fileName)}${pass ? `?pass=${encodeURIComponent(pass)}` : ''}`;
+      const res = await fetch(url);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        return alert(errData.error || 'ダウンロードに失敗しました');
+      }
+
+      const blob = await res.blob();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = fileName;
+      link.click();
+      URL.revokeObjectURL(link.href);
     }
 
     function formatBytes(bytes) {
@@ -126,6 +153,7 @@
     async function uploadFiles() {
       const pass = document.getElementById('admin-pass').value;
       const folderName = document.getElementById('folder-name').value.trim();
+      const dlPassword = document.getElementById('dl-password').value.trim();
       const fileInput = document.getElementById('upload-files');
       const files = fileInput.files;
 
@@ -142,6 +170,7 @@
       try {
         const formData = new FormData();
         formData.append('folderName', folderName);
+        formData.append('dlPassword', dlPassword);
         for (let i = 0; i < files.length; i++) {
           formData.append('files', files[i]);
         }
@@ -156,6 +185,7 @@
 
         alert(`「${data.fileName}」の保存が完了しました！`);
         document.getElementById('folder-name').value = '';
+        document.getElementById('dl-password').value = '';
         fileInput.value = '';
         isAdminMode = true;
         loadFiles();
@@ -185,3 +215,4 @@
   </script>
 </body>
 </html>
+
