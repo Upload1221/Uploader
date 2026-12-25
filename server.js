@@ -9,10 +9,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fastify = Fastify({ logger: true });
 
 const { GITHUB_TOKEN, GITHUB_OWNER, GITHUB_REPO, ADMIN_PASSWORD } = process.env;
-const TARGET_DIR = 'files'; // リポジトリ内の保存先フォルダ
+const TARGET_DIR = 'files';
 const LOCAL_FILES_DIR = path.join(__dirname, TARGET_DIR);
 
-// 最大100MBまで受信許可（GitHub APIの上限に合わせる）
+// GitHub APIのベースURLを安全に組み立て
+const API_HOST = 'https://' + 'https://github.com';
+const REPO_API_BASE = `${API_HOST}/repos/${GITHUB_OWNER}/${GITHUB_REPO}`;
+
+// 最大100MBまで受信許可
 fastify.register(fastifyMultipart, {
   limits: { fileSize: 100 * 1024 * 1024 }
 });
@@ -27,7 +31,7 @@ fastify.get('/ping', async () => 'ok');
 
 // GitHub API 共通ヘルパー
 async function githubApi(endpoint, options = {}) {
-  const url = `https://github.com{GITHUB_OWNER}/${GITHUB_REPO}${endpoint}`;
+  const url = `${REPO_API_BASE}${endpoint}`;
   const res = await fetch(url, {
     ...options,
     headers: {
@@ -45,7 +49,7 @@ async function githubApi(endpoint, options = {}) {
   return res.status === 204 ? null : res.json();
 }
 
-// 1. ファイル一覧取得（GitHubリポジトリの files/ フォルダから最新情報を直接取得）
+// 1. ファイル一覧取得
 fastify.get('/api/files', async (req, reply) => {
   try {
     const items = await githubApi(`/contents/${TARGET_DIR}`);
@@ -61,29 +65,26 @@ fastify.get('/api/files', async (req, reply) => {
 
     return { files };
   } catch (err) {
-    // まだ files フォルダが無い場合は空配列を返す
     if (err.message.includes('404')) return { files: [] };
     req.log.error(err);
     return reply.code(500).send({ error: '一覧の取得に失敗しました' });
   }
 });
 
-// 2. ダウンロード（ローカルにあれば即配信、再デプロイ前ならGitHubから直接取得して配信）
+// 2. ダウンロード
 fastify.get('/download/:fileName', async (req, reply) => {
   const fileName = path.basename(req.params.fileName);
   const encodedName = encodeURIComponent(fileName);
   reply.header('Content-Disposition', `attachment; filename*=UTF-8''${encodedName}`);
 
-  // まずサーバー内のキャッシュ/ローカルファイルを確認
   try {
     const localPath = path.join(LOCAL_FILES_DIR, fileName);
     const buffer = await fs.readFile(localPath);
     return reply.type('application/octet-stream').send(buffer);
   } catch {
-    // ローカルに無ければGitHub API経由でバイナリを取得して流す
     try {
       const res = await fetch(
-        `https://github.com{GITHUB_OWNER}/${GITHUB_REPO}/contents/${TARGET_DIR}/${encodedName}`,
+        `${REPO_API_BASE}/contents/${TARGET_DIR}/${encodedName}`,
         {
           headers: {
             'Authorization': `Bearer ${GITHUB_TOKEN}`,
@@ -124,7 +125,6 @@ fastify.post('/api/admin/upload', async (req, reply) => {
     const contentBase64 = buffer.toString('base64');
     const apiPath = `/contents/${TARGET_DIR}/${encodeURIComponent(fileName)}`;
 
-    // 同名ファイルが既にある場合は上書き用に sha を取得
     let existingSha = undefined;
     try {
       const existing = await githubApi(apiPath);
@@ -133,7 +133,6 @@ fastify.post('/api/admin/upload', async (req, reply) => {
       // 新規ファイルの場合は何もしない
     }
 
-    // GitHubリポジトリへコミット
     await githubApi(apiPath, {
       method: 'PUT',
       body: JSON.stringify({
@@ -143,7 +142,6 @@ fastify.post('/api/admin/upload', async (req, reply) => {
       })
     });
 
-    // 再デプロイ完了前でもすぐDLできるようローカルにも一時保存
     await fs.mkdir(LOCAL_FILES_DIR, { recursive: true });
     await fs.writeFile(path.join(LOCAL_FILES_DIR, fileName), buffer);
 
@@ -171,7 +169,6 @@ fastify.delete('/api/admin/files/:fileName', async (req, reply) => {
       })
     });
 
-    // ローカルからも削除
     try { await fs.unlink(path.join(LOCAL_FILES_DIR, fileName)); } catch {}
     return { ok: true };
   } catch (err) {
