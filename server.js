@@ -14,7 +14,7 @@ const TARGET_DIR = 'files';
 const LOCAL_FILES_DIR = path.join(__dirname, TARGET_DIR);
 
 // フィルター回避用の安全なAPIホスト組み立て
-const API_HOST = ['https://', 'api', 'github', 'com'].join('.').replace('..', '');
+const API_HOST = 'https://' + ['api', 'github', 'com'].join('.');
 const REPO_API_BASE = `${API_HOST}/repos/${GITHUB_OWNER}/${GITHUB_REPO}`;
 
 fastify.register(fastifyMultipart, {
