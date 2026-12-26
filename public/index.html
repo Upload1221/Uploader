@@ -54,13 +54,14 @@
   </div>
 
   <!-- 管理者パネル（URL末尾に ?admin を付けると表示） -->
-  <div id="view-admin" class="card hidden" style="background:#f9f9f9;">
-    <h3>管理者メニュー</h3>
+  <div id="admin-login" class="card hidden">
     <div class="form-row">
       <input id="admin-pass" type="password" placeholder="管理者パスワード" />
-      <button onclick="enableAdmin()">認証 / 一覧更新</button>
+      <button onclick="enableAdmin()">認証</button>
     </div>
-    <hr />
+  </div>
+  <div id="view-admin" class="card hidden" style="background:#f9f9f9;">
+    <h3>管理者メニュー</h3>
     <h4>ファイル追加（tja・音源まとめZIP化 ＆ DLパス対応）</h4>
     <div class="form-row">
       <label>フォルダ名（任意）</label>
@@ -81,7 +82,7 @@
     let isAdminMode = false;
 
     if (location.search.includes('admin')) {
-      document.getElementById('view-admin').classList.remove('hidden');
+      document.getElementById('admin-login').classList.remove('hidden');
     }
 
     async function loadFiles() {
@@ -248,9 +249,12 @@
       return str.replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
     }
 
-    function enableAdmin() {
+    async function enableAdmin() {
       const pass = document.getElementById('admin-pass').value;
       if (!pass) return alert('パスワードを入力してください');
+      if (!await send('/api/admin/verify', 'POST', null, true)) return;
+      document.getElementById('admin-login').classList.add('hidden');
+      document.getElementById('view-admin').classList.remove('hidden');
       isAdminMode = true;
       filterFiles();
       if (commentFile) openComments(commentFile);
