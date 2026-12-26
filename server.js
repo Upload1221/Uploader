@@ -429,6 +429,12 @@ fastify.delete('/api/admin/comments/:fileName/:id', async (req, reply) => {
   return { ok: true };
 });
 
+// 7. 管理者パスワードの確認
+fastify.post('/api/admin/verify', async (req, reply) => {
+  if (!verifyAdmin(req, reply)) return;
+  return { ok: true };
+});
+
 const port = process.env.PORT || 3000;
 fastify.listen({ port, host: '0.0.0.0' }, (err) => {
   if (err) {
